@@ -50,6 +50,7 @@ tool_specs = [
             'required': ['regex', 'path']}}},
 ]
 
+
 tool_specs.extend([
     {
         'type': 'function',
@@ -69,15 +70,16 @@ tool_specs.extend([
         'type': 'function',
         'function': {
             'name': 'write_file',
-            'description': 'Write one file, commit it, and run doctests.',
+            'description': 'Write a file or apply a unified diff, commit it, and run doctests.',
             'parameters': {
                 'type': 'object',
                 'properties': {
                     'path': {'type': 'string'},
                     'contents': {'type': 'string'},
+                    'diff': {'type': 'string'},
                     'commit_message': {'type': 'string'}
                 },
-                'required': ['path', 'contents', 'commit_message']
+                'required': ['path', 'commit_message']
             }
         }
     },
@@ -85,7 +87,7 @@ tool_specs.extend([
         'type': 'function',
         'function': {
             'name': 'write_files',
-            'description': 'Write multiple files in one Git commit.',
+            'description': 'Write or patch multiple files in one Git commit.',
             'parameters': {
                 'type': 'object',
                 'properties': {
@@ -95,9 +97,10 @@ tool_specs.extend([
                             'type': 'object',
                             'properties': {
                                 'path': {'type': 'string'},
-                                'contents': {'type': 'string'}
+                                'contents': {'type': 'string'},
+                                'diff': {'type': 'string'}
                             },
-                            'required': ['path', 'contents']
+                            'required': ['path']
                         }
                     },
                     'commit_message': {'type': 'string'}
@@ -121,6 +124,7 @@ tool_specs.extend([
         }
     }
 ])
+
 
 def is_git_root():
     """Return True when the current folder is a Git working-tree root."""
