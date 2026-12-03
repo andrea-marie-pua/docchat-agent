@@ -11,8 +11,27 @@ from tools.ls import ls
 from tools.cat import cat
 from tools.grep import grep
 
-functions = {'calculate': calculate, 'ls': ls, 'cat': cat, 'grep': grep}
+from pathlib import Path
+import git
+
+from tools.doctests import doctests
+from tools.write_file import write_file
+from tools.write_files import write_files
+from tools.rm import rm
+
+functions = {
+    'calculate': calculate,
+    'ls': ls,
+    'cat': cat,
+    'grep': grep,
+    'doctests': doctests,
+    'write_file': write_file,
+    'write_files': write_files,
+    'rm': rm,
+}
+
 tool_specs = [
+
     {'type': 'function', 'function': {
         'name': 'calculate', 'description': 'Evaluate an arithmetic expression.',
         'parameters': {'type': 'object', 'properties': {
@@ -31,6 +50,92 @@ tool_specs = [
             'required': ['regex', 'path']}}},
 ]
 
+tool_specs.extend([
+    {
+        'type': 'function',
+        'function': {
+            'name': 'doctests',
+            'description': 'Run verbose Python doctests.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'path': {'type': 'string'}
+                },
+                'required': ['path']
+            }
+        }
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'write_file',
+            'description': 'Write one file, commit it, and run doctests.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'path': {'type': 'string'},
+                    'contents': {'type': 'string'},
+                    'commit_message': {'type': 'string'}
+                },
+                'required': ['path', 'contents', 'commit_message']
+            }
+        }
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'write_files',
+            'description': 'Write multiple files in one Git commit.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'files': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'object',
+                            'properties': {
+                                'path': {'type': 'string'},
+                                'contents': {'type': 'string'}
+                            },
+                            'required': ['path', 'contents']
+                        }
+                    },
+                    'commit_message': {'type': 'string'}
+                },
+                'required': ['files', 'commit_message']
+            }
+        }
+    },
+    {
+        'type': 'function',
+        'function': {
+            'name': 'rm',
+            'description': 'Delete files matching a path or glob.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'path': {'type': 'string'}
+                },
+                'required': ['path']
+            }
+        }
+    }
+])
+
+def is_git_root():
+    """Return True when the current folder is a Git working-tree root."""
+    try:
+        repo = git.Repo(".")
+        if repo.bare or repo.working_tree_dir is None:
+            return False
+
+        return (
+            Path(repo.working_tree_dir).resolve()
+            == Path.cwd().resolve()
+        )
+
+    except (git.InvalidGitRepositoryError, git.NoSuchPathError):
+        return False
 
 class Chat:
     """Keep the history, including tool requests and results.
@@ -51,13 +156,25 @@ class Chat:
     """
 
     def __init__(self):
-        """Start an empty conversation; see the class example."""
+        """Start a conversation and load repository instructions."""
         self.messages = []
+
+        if is_git_root() and Path("AGENTS.md").is_file():
+            instructions = cat("AGENTS.md")
+
+            self.messages.append({
+                'role': 'system',
+                'content': instructions
+            })
 
     def send_message(self, text):
         """Run tool requests until the model answers; see the class example."""
+        if not is_git_root():
+            return "Error: Start chat from the root of a Git repository."
+
         load_dotenv()
         client = Groq()
+
         self.messages.append({'role': 'user', 'content': text})
         while True:
             completion = client.chat.completions.create(
@@ -72,7 +189,8 @@ class Chat:
                 try:
                     arguments = json.loads(call.function.arguments)
                     result = functions[call.function.name](**arguments)
-                except (KeyError, ValueError, TypeError, OSError) as error:
+                except (KeyError, ValueError, TypeError, OSError,
+                        git.GitCommandError, git.InvalidGitRepositoryError) as error:
                     result = f'Tool error: {error}'
                 self.messages.append({
                     'role': 'tool', 'tool_call_id': call.id, 'content': str(result),
@@ -97,7 +215,8 @@ def repl():
                 name, *arguments = shlex.split(text[1:])
                 try:
                     result = functions[name](*arguments)
-                except (KeyError, ValueError, TypeError, OSError) as error:
+                except (KeyError, ValueError, TypeError, OSError,
+                        git.GitCommandError, git.InvalidGitRepositoryError) as error:
                     result = f'Tool error: {error}'
                 print(result)
                 chat.messages.append({'role': 'user', 'content': text})
@@ -120,6 +239,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('message', nargs='?')
     args = parser.parse_args()
+    
+    if not is_git_root():
+        print("Error: Start chat from the root of a Git repository.")
+        return
+    
     if args.message:
         print(Chat().send_message(args.message))
     else:
